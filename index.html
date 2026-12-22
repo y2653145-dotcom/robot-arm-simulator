@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2관절 로봇 팔 시뮬레이터</title>
+  <style>
+    :root { color-scheme: light; --ink:#172033; --muted:#64748b; --line:#dbe3ee; --panel:#f7f9fc; --accent:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:24px; background:#eef2f7; color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+    main { max-width:980px; margin:0 auto; }
+    h1 { margin:0 0 8px; font-size:clamp(1.5rem,4vw,2.1rem); }
+    .intro { color:var(--muted); margin:0 0 20px; line-height:1.6; }
+    .layout { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(280px,.9fr); gap:18px; }
+    .panel { background:white; border:1px solid var(--line); border-radius:16px; padding:18px; box-shadow:0 5px 20px #1720330a; }
+    .stage { background:linear-gradient(#fbfdff,#f2f6fb); border-radius:12px; overflow:hidden; }
+    svg { width:100%; height:auto; display:block; }
+    .controls { display:grid; gap:16px; }
+    .control { display:grid; gap:7px; }
+    .control-head { display:flex; justify-content:space-between; gap:12px; font-weight:650; }
+    output { color:var(--accent); font-variant-numeric:tabular-nums; }
+    input[type=range] { width:100%; accent-color:var(--accent); }
+    .readout { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .metric { background:var(--panel); border-radius:10px; padding:12px; }
+    .metric small { display:block; color:var(--muted); margin-bottom:4px; }
+    .metric strong { font-size:1.15rem; font-variant-numeric:tabular-nums; }
+    h2 { font-size:1.05rem; margin:0 0 14px; }
+    .formula { background:var(--panel); border-radius:10px; padding:12px; line-height:1.8; overflow-wrap:anywhere; font-family:ui-monospace,Consolas,monospace; font-size:.92rem; }
+    .inverse { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+    .target-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    label { font-size:.92rem; font-weight:600; }
+    input[type=number] { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit; margin-top:5px; }
+    button { width:100%; border:0; border-radius:9px; padding:11px 14px; margin-top:10px; background:var(--accent); color:white; font:inherit; font-weight:700; cursor:pointer; }
+    button:hover { filter:brightness(.94); }
+    #message { min-height:2.7em; color:var(--muted); font-size:.9rem; line-height:1.5; margin:9px 0 0; }
+    .note { color:var(--muted); font-size:.85rem; line-height:1.55; margin:16px 0 0; }
+    @media(max-width:760px) { body{padding:14px}.layout{grid-template-columns:1fr}.panel{padding:14px} }
+  </style>
+</head>
+<body>
+<main>
+  <h1>2관절 로봇 팔 시뮬레이터</h1>
+  <p class="intro">관절의 회전각과 링크 길이를 조절해 로봇 팔 끝부분의 위치를 확인하고, 목표 좌표에 도달하기 위한 각도를 역으로 계산해 보세요.</p>
+  <div class="layout">
+    <section class="panel">
+      <div class="stage">
+        <svg id="robot" viewBox="0 0 600 470" role="img" aria-label="두 개의 회전 관절로 구성된 평면 로봇 팔">
+          <defs>
+            <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+              <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#e4eaf2" stroke-width="1"/>
+            </pattern>
+          </defs>
+          <rect width="600" height="470" fill="url(#grid)"/>
+          <line x1="50" y1="390" x2="555" y2="390" stroke="#64748b" stroke-width="1.5"/>
+          <line x1="110" y1="425" x2="110" y2="28" stroke="#64748b" stroke-width="1.5"/>
+          <text x="560" y="395" font-size="13" fill="#64748b">x</text>
+          <text x="118" y="28" font-size="13" fill="#64748b">y</text>
+          <g id="arm" stroke-linecap="round">
+            <line id="link1" x1="110" y1="390" x2="110" y2="390" stroke="#2563eb" stroke-width="13"/>
+            <line id="link2" x1="110" y1="390" x2="110" y2="390" stroke="#0f9d78" stroke-width="11"/>
+            <circle cx="110" cy="390" r="13" fill="#172033"/>
+            <circle id="joint" cx="110" cy="390" r="10" fill="#fff" stroke="#2563eb" stroke-width="5"/>
+            <circle id="end" cx="110" cy="390" r="9" fill="#f59e0b" stroke="#fff" stroke-width="3"/>
+          </g>
+          <line id="targetLine" x1="110" y1="390" x2="110" y2="390" stroke="#ef4444" stroke-width="2" stroke-dasharray="6 5" opacity="0"/>
+          <circle id="target" cx="110" cy="390" r="7" fill="none" stroke="#ef4444" stroke-width="2" opacity="0"/>
+          <text id="pointLabel" x="120" y="375" font-size="14" fill="#172033">P</text>
+        </svg>
+      </div>
+      <div class="readout">
+        <div class="metric"><small>끝점 x 좌표</small><strong id="xval">0.00</strong></div>
+        <div class="metric"><small>끝점 y 좌표</small><strong id="yval">0.00</strong></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>관절 및 링크 조절</h2>
+      <div class="controls">
+        <div class="control">
+          <div class="control-head"><label for="l1">첫 번째 링크 길이 L₁</label><output id="l1out">4.0</output></div>
+          <input id="l1" type="range" min="1" max="6" step=".1" value="4">
+        </div>
+        <div class="control">
+          <div class="control-head"><label for="l2">두 번째 링크 길이 L₂</label><output id="l2out">3.0</output></div>
+          <input id="l2" type="range" min="1" max="6" step=".1" value="3">
+        </div>
+        <div class="control">
+          <div class="control-head"><label for="t1">첫 번째 관절 각도 θ₁</label><output id="t1out">30°</output></div>
+          <input id="t1" type="range" min="-180" max="180" step="1" value="30">
+        </div>
+        <div class="control">
+          <div class="control-head"><label for="t2">두 번째 관절 각도 θ₂</label><output id="t2out">60°</output></div>
+          <input id="t2" type="range" min="-180" max="180" step="1" value="60">
+        </div>
+      </div>
+      <div class="inverse">
+        <h2>역기구학: 목표 좌표 입력</h2>
+        <div class="target-row">
+          <label>목표 x<input id="tx" type="number" step=".1" value="3.46"></label>
+          <label>목표 y<input id="ty" type="number" step=".1" value="5"></label>
+        </div>
+        <button id="solve">목표 좌표에 필요한 관절각 계산</button>
+        <p id="message" aria-live="polite">목표 좌표를 입력하고 계산 버튼을 누르세요.</p>
+      </div>
+      <p class="note">각도는 도(°) 단위입니다. θ₂는 첫 번째 링크를 기준으로 한 상대 회전각입니다. 역기구학 결과는 가능한 관절 배치 중 한 가지를 표시합니다.</p>
+    </section>
+  </div>
+  <section class="panel" style="margin-top:18px">
+    <h2>사용되는 수학 공식</h2>
+    <div class="formula">
+      순기구학<br>
+      x = L₁ cos θ₁ + L₂ cos(θ₁ + θ₂)<br>
+      y = L₁ sin θ₁ + L₂ sin(θ₁ + θ₂)<br><br>
+      역기구학<br>
+      cos θ₂ = (x² + y² − L₁² − L₂²) / (2L₁L₂)<br>
+      θ₁ = atan2(y, x) − atan2(L₂ sin θ₂, L₁ + L₂ cos θ₂)
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const rad = d => d * Math.PI / 180;
+  const deg = r => r * 180 / Math.PI;
+  const fmt = n => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2);
+  function values() {
+    return { L1:+$('l1').value, L2:+$('l2').value, a:+$('t1').value, b:+$('t2').value };
+  }
+  function draw() {
+    const {L1,L2,a,b}=values();
+    $('l1out').textContent=L1.toFixed(1); $('l2out').textContent=L2.toFixed(1);
+    $('t1out').textContent=a+'°'; $('t2out').textContent=b+'°';
+    const x=L1*Math.cos(rad(a))+L2*Math.cos(rad(a+b));
+    const y=L1*Math.sin(rad(a))+L2*Math.sin(rad(a+b));
+    $('xval').textContent=fmt(x); $('yval').textContent=fmt(y);
+    const scale=43, ox=110, oy=390;
+    const x1=ox+L1*scale*Math.cos(rad(a)), y1=oy-L1*scale*Math.sin(rad(a));
+    const x2=ox+x*scale, y2=oy-y*scale;
+    $('link1').setAttribute('x2',x1); $('link1').setAttribute('y2',y1);
+    $('link2').setAttribute('x1',x1); $('link2').setAttribute('y1',y1);
+    $('link2').setAttribute('x2',x2); $('link2').setAttribute('y2',y2);
+    $('joint').setAttribute('cx',x1); $('joint').setAttribute('cy',y1);
+    $('end').setAttribute('cx',x2); $('end').setAttribute('cy',y2);
+    $('pointLabel').setAttribute('x',x2+12); $('pointLabel').setAttribute('y',y2-10);
+  }
+  ['l1','l2','t1','t2'].forEach(id=>$(id).addEventListener('input',draw));
+  $('solve').addEventListener('click',()=>{
+    const {L1,L2}=values(), x=+$('tx').value, y=+$('ty').value;
+    if(!Number.isFinite(x)||!Number.isFinite(y)){ $('message').textContent='목표 x와 y에 숫자를 입력하세요.'; return; }
+    const c=(x*x+y*y-L1*L1-L2*L2)/(2*L1*L2);
+    if(c < -1-1e-9 || c > 1+1e-9){
+      $('message').textContent='이 목표 좌표는 현재 링크 길이로 도달할 수 없습니다.';
+      $('target').setAttribute('opacity',1); $('targetLine').setAttribute('opacity',1);
+      const sx=110+x*43, sy=390-y*43;
+      $('target').setAttribute('cx',sx); $('target').setAttribute('cy',sy);
+      $('targetLine').setAttribute('x2',sx); $('targetLine').setAttribute('y2',sy);
+      return;
+    }
+    const t2=Math.acos(Math.max(-1,Math.min(1,c)));
+    const t1=Math.atan2(y,x)-Math.atan2(L2*Math.sin(t2),L1+L2*Math.cos(t2));
+    $('t1').value=Math.round(deg(t1)); $('t2').value=Math.round(deg(t2));
+    $('target').setAttribute('opacity',1); $('targetLine').setAttribute('opacity',1);
+    const sx=110+x*43, sy=390-y*43;
+    $('target').setAttribute('cx',sx); $('target').setAttribute('cy',sy);
+    $('targetLine').setAttribute('x2',sx); $('targetLine').setAttribute('y2',sy);
+    $('message').textContent=`계산 결과: θ₁ ≈ ${deg(t1).toFixed(1)}°, θ₂ ≈ ${deg(t2).toFixed(1)}°. 슬라이더에는 정수 각도로 적용했습니다.`;
+    draw();
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
